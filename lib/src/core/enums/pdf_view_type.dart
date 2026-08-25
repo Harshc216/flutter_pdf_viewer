@@ -1,0 +1,4 @@
+enum PdfViewType {
+  list,
+  grid,
+}
