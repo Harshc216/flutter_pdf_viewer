@@ -1,27 +1,19 @@
 import 'dart:io';
+import 'package:path/path.dart' as p;
 
 class PdfFileUtils {
   PdfFileUtils._();
 
   static bool isPdf(FileSystemEntity entity) {
-    if (entity is! File) {
-      return false;
-    }
-
     return entity.path.toLowerCase().endsWith('.pdf');
   }
 
   static String fileName(String path) {
-    return path.split(Platform.pathSeparator).last;
+    return p.basename(path);
   }
 
   static String fileNameWithoutExtension(String path) {
-    final name = fileName(path);
-
-    if (name.toLowerCase().endsWith('.pdf')) {
-      return name.substring(0, name.length - 4);
-    }
-
-    return name;
+    return p.basenameWithoutExtension(path);
   }
 }
+

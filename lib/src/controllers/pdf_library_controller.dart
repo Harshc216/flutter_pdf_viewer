@@ -1,4 +1,7 @@
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
+import 'package:path/path.dart' as p;
 
 import '../core/enums/pdf_sort_type.dart';
 import '../core/enums/pdf_view_type.dart';
@@ -10,15 +13,17 @@ class PdfLibraryController extends ChangeNotifier {
   PdfLibraryController({
     PdfFileService? fileService,
     PdfStorageService? storageService,
-  }) : _fileService = fileService ?? PdfFileService(),
-       _storageService = storageService ?? PdfStorageService();
+  })  : _fileService = fileService ?? PdfFileService(),
+        _storageService = storageService ?? PdfStorageService();
 
   final PdfFileService _fileService;
   final PdfStorageService _storageService;
 
   final List<PdfFileModel> _files = [];
+  final List<String> _scannedDirectories = [];
 
   List<PdfFileModel> get files => List.unmodifiable(_files);
+  List<String> get scannedDirectories => List.unmodifiable(_scannedDirectories);
 
   List<PdfFileModel> get favorites {
     return _files.where((file) => file.isFavorite).toList();
@@ -26,20 +31,14 @@ class PdfLibraryController extends ChangeNotifier {
 
   List<PdfFileModel> get recentFiles {
     final result = _files.where((file) => file.lastOpened != null).toList();
-
     result.sort((a, b) => b.lastOpened!.compareTo(a.lastOpened!));
-
     return result;
   }
 
   bool isLoading = false;
-
   String? errorMessage;
-
   String searchQuery = '';
-
   PdfSortType sortType = PdfSortType.nameAscending;
-
   PdfViewType viewType = PdfViewType.list;
 
   List<PdfFileModel> get filteredFiles {
@@ -48,26 +47,35 @@ class PdfLibraryController extends ChangeNotifier {
     }).toList();
 
     _sort(result);
-
     return result;
   }
 
-  Future<void> loadFiles(String directoryPath) async {
+  /// Automatically discovers and scans all device storage locations for PDF files.
+  Future<void> loadFromStorage({
+    List<String>? customDirectories,
+    bool recursive = true,
+    int maxDepth = 4,
+  }) async {
     try {
       isLoading = true;
       errorMessage = null;
-
       notifyListeners();
 
-      final scannedFiles = await _fileService.scanDirectory(directoryPath);
+      final dirs = customDirectories ?? await _fileService.getStorageDirectories();
+      _scannedDirectories.clear();
+      _scannedDirectories.addAll(dirs);
+
+      final scannedFiles = await _fileService.scanAllStorageLocations(
+        customDirectories: dirs,
+        recursive: recursive,
+        maxDepth: maxDepth,
+      );
 
       final metadata = await _storageService.loadMetadata();
 
       _files.clear();
-
       for (final file in scannedFiles) {
         final data = metadata[file.path];
-
         if (data is Map<String, dynamic>) {
           _files.add(
             file.copyWith(
@@ -88,6 +96,92 @@ class PdfLibraryController extends ChangeNotifier {
       notifyListeners();
     }
   }
+
+  /// Scans a single directory for PDF files.
+  Future<void> loadFiles(
+    String directoryPath, {
+    bool recursive = true,
+    int maxDepth = 4,
+  }) async {
+    try {
+      isLoading = true;
+      errorMessage = null;
+      notifyListeners();
+
+      _scannedDirectories.clear();
+      _scannedDirectories.add(directoryPath);
+
+      final scannedFiles = await _fileService.scanDirectory(
+        directoryPath,
+        recursive: recursive,
+        maxDepth: maxDepth,
+      );
+
+      final metadata = await _storageService.loadMetadata();
+
+      _files.clear();
+      for (final file in scannedFiles) {
+        final data = metadata[file.path];
+        if (data is Map<String, dynamic>) {
+          _files.add(
+            file.copyWith(
+              isFavorite: data['isFavorite'] as bool? ?? false,
+              lastOpened: data['lastOpened'] == null
+                  ? null
+                  : DateTime.tryParse(data['lastOpened'].toString()),
+            ),
+          );
+        } else {
+          _files.add(file);
+        }
+      }
+    } catch (e) {
+      errorMessage = e.toString();
+    } finally {
+      isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  /// Re-scans previously loaded storage directories.
+  Future<void> refresh() async {
+    if (_scannedDirectories.isEmpty) {
+      await loadFromStorage();
+    } else {
+      await loadFromStorage(customDirectories: _scannedDirectories);
+    }
+  }
+
+  /// Opens native file picker to select a PDF and adds it to the library.
+  Future<PdfFileModel?> pickAndAddPdf() async {
+    final pdf = await _fileService.pickPdfFile();
+    if (pdf != null) {
+      final index = _files.indexWhere((item) => item.path == pdf.path);
+      if (index == -1) {
+        _files.add(pdf);
+      } else {
+        _files[index] = pdf;
+      }
+      await _saveMetadata();
+      notifyListeners();
+    }
+    return pdf;
+  }
+
+  /// Creates a sample PDF file and adds it to the library.
+  Future<PdfFileModel> createAndAddSamplePdf({String? name}) async {
+    final pdf = await _fileService.createSamplePdf(customName: name);
+    final index = _files.indexWhere((item) => item.path == pdf.path);
+    if (index == -1) {
+      _files.add(pdf);
+    } else {
+      _files[index] = pdf;
+    }
+    await _saveMetadata();
+    notifyListeners();
+    return pdf;
+  }
+
 
   void setSearchQuery(String value) {
     searchQuery = value;
@@ -137,7 +231,18 @@ class PdfLibraryController extends ChangeNotifier {
   Future<void> rename(PdfFileModel file, String newName) async {
     await _fileService.renameFile(file.path, newName);
 
-    await _refreshFile(file);
+    final index = _files.indexWhere((item) => item.path == file.path);
+    if (index != -1) {
+      final oldFile = _files[index];
+      final dir = File(oldFile.path).parent.path;
+      final newPath = p.join(dir, '$newName.pdf');
+      _files[index] = oldFile.copyWith(
+        path: newPath,
+        name: '$newName.pdf',
+      );
+      await _saveMetadata();
+      notifyListeners();
+    }
   }
 
   Future<void> delete(PdfFileModel file) async {
@@ -146,16 +251,6 @@ class PdfLibraryController extends ChangeNotifier {
     _files.removeWhere((item) => item.path == file.path);
 
     await _saveMetadata();
-
-    notifyListeners();
-  }
-
-  Future<void> _refreshFile(PdfFileModel oldFile) async {
-    final index = _files.indexWhere((item) => item.path == oldFile.path);
-
-    if (index != -1) {
-      _files.removeAt(index);
-    }
 
     notifyListeners();
   }
@@ -199,3 +294,4 @@ class PdfLibraryController extends ChangeNotifier {
     }
   }
 }
+
