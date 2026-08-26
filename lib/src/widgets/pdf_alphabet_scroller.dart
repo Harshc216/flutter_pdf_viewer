@@ -4,6 +4,7 @@ import '../models/pdf_file_model.dart';
 
 /// A widget that overlays an A-Z fast scroller sidebar on the right of a list/grid view.
 /// Tapping or dragging along the alphabet sidebar scrolls the view to PDF files starting with that letter.
+/// As the user scrolls through the list manually, the sidebar dynamically highlights the active letter.
 class PdfAlphabetScroller extends StatefulWidget {
   const PdfAlphabetScroller({
     super.key,
@@ -55,6 +56,53 @@ class _PdfAlphabetScrollerState extends State<PdfAlphabetScroller> {
 
   String? _selectedLetter;
   bool _isDragging = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.scrollController.addListener(_onScroll);
+  }
+
+  @override
+  void didUpdateWidget(covariant PdfAlphabetScroller oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.scrollController != widget.scrollController) {
+      oldWidget.scrollController.removeListener(_onScroll);
+      widget.scrollController.addListener(_onScroll);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.scrollController.removeListener(_onScroll);
+    super.dispose();
+  }
+
+  void _onScroll() {
+    if (_isDragging || widget.files.isEmpty || !widget.scrollController.hasClients) {
+      return;
+    }
+
+    final maxScroll = widget.scrollController.position.maxScrollExtent;
+    if (maxScroll <= 0) return;
+
+    final currentOffset = widget.scrollController.offset.clamp(0.0, maxScroll);
+    final fraction = currentOffset / maxScroll;
+    final total = widget.files.length;
+    final estimatedIndex = (fraction * (total - 1)).round().clamp(0, total - 1);
+
+    final file = widget.files[estimatedIndex];
+    final firstChar = file.name.trim().isNotEmpty
+        ? file.name.trim()[0].toUpperCase()
+        : '';
+
+    final letter = _alphabet.contains(firstChar) ? firstChar : '#';
+    if (_selectedLetter != letter) {
+      setState(() {
+        _selectedLetter = letter;
+      });
+    }
+  }
 
   void _onLetterSelected(String letter) {
     if (widget.files.isEmpty) return;
