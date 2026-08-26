@@ -143,13 +143,9 @@ class PdfLibraryController extends ChangeNotifier {
     }
   }
 
-  /// Re-scans previously loaded storage directories.
+  /// Re-scans all storage locations for PDF files.
   Future<void> refresh() async {
-    if (_scannedDirectories.isEmpty) {
-      await loadFromStorage();
-    } else {
-      await loadFromStorage(customDirectories: _scannedDirectories);
-    }
+    await loadFromStorage();
   }
 
   /// Opens native file picker to select a PDF and adds it to the library.

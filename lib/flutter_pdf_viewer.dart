@@ -12,6 +12,7 @@ export 'src/services/pdf_file_service.dart';
 export 'src/services/pdf_share_service.dart';
 export 'src/services/pdf_storage_service.dart';
 
+export 'src/widgets/pdf_alphabet_scroller.dart';
 export 'src/widgets/pdf_empty_state.dart';
 export 'src/widgets/pdf_error_view.dart';
 export 'src/widgets/pdf_grid_card.dart';

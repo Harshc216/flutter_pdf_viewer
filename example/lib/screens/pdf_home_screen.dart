@@ -17,6 +17,7 @@ class PdfHomeScreen extends StatefulWidget {
 
 class _PdfHomeScreenState extends State<PdfHomeScreen> {
   late final PdfLibraryController _controller;
+  late final ScrollController _scrollController;
 
   int _currentIndex = 0;
 
@@ -25,6 +26,7 @@ class _PdfHomeScreenState extends State<PdfHomeScreen> {
     super.initState();
 
     _controller = PdfLibraryController();
+    _scrollController = ScrollController();
 
     _initialize();
   }
@@ -40,6 +42,7 @@ class _PdfHomeScreenState extends State<PdfHomeScreen> {
   @override
   void dispose() {
     _controller.dispose();
+    _scrollController.dispose();
 
     super.dispose();
   }
@@ -64,27 +67,12 @@ class _PdfHomeScreenState extends State<PdfHomeScreen> {
                   value: _controller.viewType,
                   onChanged: _controller.setViewType,
                 ),
-                IconButton(
-                  icon: const Icon(Icons.folder_open),
-                  onPressed: () => _controller.pickAndAddPdf(),
-                  tooltip: 'Pick PDF File',
-                ),
-                IconButton(
-                  icon: const Icon(Icons.refresh),
-                  onPressed: () => _controller.refresh(),
-                  tooltip: 'Rescan Storage',
-                ),
               ],
             ],
           ),
           body: RefreshIndicator(
             onRefresh: () => _controller.refresh(),
             child: _buildCurrentPage(),
-          ),
-          floatingActionButton: FloatingActionButton.extended(
-            onPressed: () => _controller.pickAndAddPdf(),
-            icon: const Icon(Icons.add),
-            label: const Text('Pick PDF'),
           ),
           bottomNavigationBar: NavigationBar(
 
@@ -191,62 +179,66 @@ class _PdfHomeScreenState extends State<PdfHomeScreen> {
     if (files.isEmpty) {
       return PdfEmptyState(
         message: 'No PDF files found in storage',
-        onPickPdf: () => _controller.pickAndAddPdf(),
         onCreateSample: () => _controller.createAndAddSamplePdf(),
       );
     }
 
 
-    if (_controller.viewType == PdfViewType.grid) {
-      return GridView.builder(
-        padding: const EdgeInsets.all(16),
-        gridDelegate:
-            const SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: 2,
-          crossAxisSpacing: 12,
-          mainAxisSpacing: 12,
-          childAspectRatio: 0.8,
-        ),
-        itemCount: files.length,
-        itemBuilder: (context, index) {
-          final pdf = files[index];
+    final viewWidget = _controller.viewType == PdfViewType.grid
+        ? GridView.builder(
+            controller: _scrollController,
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(16, 16, 32, 16),
+            gridDelegate:
+                const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 2,
+              crossAxisSpacing: 12,
+              mainAxisSpacing: 12,
+              childAspectRatio: 0.8,
+            ),
+            itemCount: files.length,
+            itemBuilder: (context, index) {
+              final pdf = files[index];
 
-          return PdfGridCard(
-            pdf: pdf,
-            onTap: () => _openPdf(pdf),
-            onFavorite: () {
-              _controller.toggleFavorite(pdf);
+              return PdfGridCard(
+                pdf: pdf,
+                onTap: () => _openPdf(pdf),
+                onFavorite: () {
+                  _controller.toggleFavorite(pdf);
+                },
+              );
+            },
+          )
+        : ListView.separated(
+            controller: _scrollController,
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(0, 8, 28, 8),
+            itemCount: files.length,
+            separatorBuilder: (_, _) {
+              return const Divider(
+                height: 1,
+              );
+            },
+            itemBuilder: (context, index) {
+              final pdf = files[index];
+
+              return PdfListTile(
+                pdf: pdf,
+                onTap: () => _openPdf(pdf),
+                onFavorite: () {
+                  _controller.toggleFavorite(pdf);
+                },
+                onMore: () {
+                  _showMoreOptions(pdf);
+                },
+              );
             },
           );
-        },
-      );
-    }
 
-    return ListView.separated(
-      padding: const EdgeInsets.symmetric(
-        vertical: 8,
-      ),
-      itemCount: files.length,
-      separatorBuilder: (_, _) {
-        return const Divider(
-          height: 1,
-        );
-      },
-
-      itemBuilder: (context, index) {
-        final pdf = files[index];
-
-        return PdfListTile(
-          pdf: pdf,
-          onTap: () => _openPdf(pdf),
-          onFavorite: () {
-            _controller.toggleFavorite(pdf);
-          },
-          onMore: () {
-            _showMoreOptions(pdf);
-          },
-        );
-      },
+    return PdfAlphabetScroller(
+      files: files,
+      scrollController: _scrollController,
+      child: viewWidget,
     );
   }
 
